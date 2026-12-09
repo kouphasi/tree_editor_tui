@@ -1,0 +1,18 @@
+[package]
+name = "tree_editor_tui"
+version = "0.1.0"
+edition = "2024"
+description = "Real-time directory tree editor TUI with Vim mode and vimrc support"
+
+[dependencies]
+anyhow = "1"
+arboard = "3"
+clap = { version = "4", features = ["derive"] }
+crossterm = { version = "0.28", features = ["event-stream"] }
+dirs = "6"
+futures = "0.3"
+ratatui = "0.29"
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "signal"] }
+toml = "0.8"
+unicode-width = "0.2"
