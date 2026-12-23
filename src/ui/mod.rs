@@ -1,5 +1,6 @@
 pub mod editor_pane;
 pub mod modals;
+pub mod nvim_pane;
 pub mod preview_pane;
 pub mod theme;
 
@@ -14,6 +15,7 @@ use ratatui::{
 use crate::app::{ActiveModal, App, PaneFocus};
 use editor_pane::{EditorRenderContext, render_editor_pane};
 use modals::{render_help_modal, render_vim_settings_modal};
+use nvim_pane::{NvimRenderContext, render_nvim_pane};
 use preview_pane::{PreviewRenderContext, render_preview_pane};
 use theme::Palette;
 
@@ -39,18 +41,34 @@ pub fn render_app(frame: &mut Frame, app: &mut App) {
     let modal_open = !matches!(app.modal, ActiveModal::None);
     let editor_cursor_row = app.buffer.cursor().row;
 
-    render_editor_pane(
-        frame,
-        panes[0],
-        EditorRenderContext {
-            buffer: &mut app.buffer,
-            vim: &app.vim,
-            palette: p,
-            focused: app.focus == PaneFocus::Editor,
-            modal_open,
-            status_message: app.status_message.as_deref(),
-        },
-    );
+    let nvim_mode = app.nvim.is_some();
+    if let Some(nvim) = &mut app.nvim {
+        render_nvim_pane(
+            frame,
+            panes[0],
+            NvimRenderContext {
+                nvim,
+                line_count: app.buffer.display_line_count(),
+                palette: p,
+                focused: app.focus == PaneFocus::Editor,
+                modal_open,
+                status_message: app.status_message.as_deref(),
+            },
+        );
+    } else {
+        render_editor_pane(
+            frame,
+            panes[0],
+            EditorRenderContext {
+                buffer: &mut app.buffer,
+                vim: &app.vim,
+                palette: p,
+                focused: app.focus == PaneFocus::Editor,
+                modal_open,
+                status_message: app.status_message.as_deref(),
+            },
+        );
+    }
 
     render_preview_pane(
         frame,
@@ -68,7 +86,7 @@ pub fn render_app(frame: &mut Frame, app: &mut App) {
 
     match &mut app.modal {
         ActiveModal::None => {}
-        ActiveModal::Help => render_help_modal(frame, area, p),
+        ActiveModal::Help => render_help_modal(frame, area, nvim_mode, p),
         ActiveModal::VimSettings(state) => render_vim_settings_modal(frame, area, state, p),
     }
 }
@@ -91,7 +109,15 @@ fn render_toolbar(frame: &mut Frame, area: ratatui::layout::Rect, app: &App, p: 
     ]);
     frame.render_widget(Paragraph::new(title), cols[0]);
 
-    let vim_badge = if app.vim.enabled {
+    let vim_badge = if app.nvim.is_some() {
+        Span::styled(
+            " Neovim ",
+            Style::default()
+                .bg(p.accent)
+                .fg(p.on_accent)
+                .add_modifier(Modifier::BOLD),
+        )
+    } else if app.vim.enabled {
         Span::styled(
             " [F3] Vim ON ",
             Style::default()
@@ -113,7 +139,11 @@ fn render_toolbar(frame: &mut Frame, area: ratatui::layout::Rect, app: &App, p: 
         )
     } else {
         Span::styled(
-            " [Ctrl+y] Copy ",
+            if app.nvim.is_some() {
+                " [Alt+c] Copy "
+            } else {
+                " [Ctrl+y] Copy "
+            },
             Style::default().fg(p.accent).add_modifier(Modifier::BOLD),
         )
     };

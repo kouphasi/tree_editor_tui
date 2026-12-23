@@ -23,7 +23,8 @@
 - **[ratatui](https://ratatui.rs/) + [crossterm](https://docs.rs/crossterm/)** — 左右分割 TUI・Dark/Light テーマ・モーダル描画
 - **[tokio](https://tokio.rs/)** — `EventStream` と `tokio::select!` による非同期イベントループ・マルチキー待機（`timeoutlen`）・通知トースト管理
 - **[arboard](https://docs.rs/arboard/)** — システムクリップボード連携（コピー・Vim `unnamedplus` 連動）
-- **[clap](https://docs.rs/clap/)** — CLI 引数パース（`--print`・`--vim` / `--no-vim`・`--vimrc`）
+- **[clap](https://docs.rs/clap/)** — CLI 引数パース（`--print`・`--vim` / `--no-vim`・`--vimrc`・`--nvim`）
+- **[rmpv](https://docs.rs/rmpv/)** — `nvim --embed` との msgpack-RPC 通信
 
 ## 主な機能
 
@@ -71,6 +72,9 @@ tree_editor_tui --vimrc ~/.vimrc
 # Vim モードを明示的に有効 / 無効にして起動
 tree_editor_tui --vim
 tree_editor_tui --no-vim
+
+# 左ペインで Neovim を起動する
+tree_editor_tui --nvim
 ```
 
 ## キー操作
@@ -87,6 +91,25 @@ tree_editor_tui --no-vim
 | `F3` / `Alt+v` / `:vim` | Vim ON/OFF・`vimrc` 設定モーダルを開く |
 | `Alt+←` / `Alt+→` | 左エディタと右プレビューのフォーカス切り替え |
 | `Ctrl+q` / `:q` | 終了 |
+
+## Neovim モード（`--nvim`）
+
+`--nvim` を付けて起動すると、左ペインで本物の Neovim が動きます。`~/.config/nvim` の設定、キーマップ、プラグインをそのまま使えます。右のプレビューは通常モードと同じくリアルタイムに更新されます。
+
+`nvim` コマンドが PATH に必要です（0.12 で動作確認）。`--vim`、`--no-vim`、`--vimrc` とは同時に指定できません。
+
+次のキーはアプリが受け取り、それ以外は Neovim に渡します。
+
+| キー / コマンド | 動作 |
+| --- | --- |
+| `Ctrl+q` | 保存の確認をせずに終了 |
+| `F1` / `F2` | ヘルプ / テーマ切り替え（Neovim の配色は変わりません） |
+| `Alt+c` | ツリー図をクリップボードへコピー |
+| `Alt+←` / `Alt+→` | 左エディタと右プレビューのフォーカス切り替え |
+
+ツリー編集用のバッファでは、`:w` でツリー図をコピーし、`:w path` でツリー図をファイルへ書き出します。`:q` は Neovim の通常の動作に従い、未保存の変更があると終了しません。`:wq` か `:q!` を使ってください。
+
+末尾が `/` の行で自動的に1段深く字下げする機能は、Neovim モードにはありません。
 
 ## Vim モードと対応する `vimrc` 記述
 

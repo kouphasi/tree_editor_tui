@@ -24,4 +24,8 @@ pub struct Cli {
     /// 読み込むカスタム vimrc ファイルのパスを指定する
     #[arg(long, value_name = "PATH")]
     pub vimrc: Option<PathBuf>,
+
+    /// 左ペインで Neovim を起動して編集する（自分の Neovim 設定をそのまま使用）
+    #[arg(long, conflicts_with_all = ["vim", "no_vim", "vimrc"])]
+    pub nvim: bool,
 }
