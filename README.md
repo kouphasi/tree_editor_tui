@@ -43,6 +43,20 @@
 
 ## インストール & 起動方法
 
+### ビルド済みバイナリ
+
+[Releases](https://github.com/kouphasi/tree_editor_tui/releases) から OS に合ったファイルをダウンロードして展開し、中の `tree_editor_tui`（Windows は `tree_editor_tui.exe`）を PATH の通った場所に置いてください。
+
+| OS | ファイル |
+| --- | --- |
+| Linux (x86_64) | `tree_editor_tui-<version>-x86_64-unknown-linux-musl.tar.gz` |
+| Linux (ARM64) | `tree_editor_tui-<version>-aarch64-unknown-linux-musl.tar.gz` |
+| macOS (Apple Silicon) | `tree_editor_tui-<version>-aarch64-apple-darwin.tar.gz` |
+| macOS (Intel) | `tree_editor_tui-<version>-x86_64-apple-darwin.tar.gz` |
+| Windows (x86_64) | `tree_editor_tui-<version>-x86_64-pc-windows-msvc.zip` |
+
+macOS でダウンロードしたバイナリが「開発元を検証できない」とブロックされる場合は、`xattr -d com.apple.quarantine tree_editor_tui` を実行してください。
+
 ### ソースからビルド・インストール
 
 ```bash
@@ -162,3 +176,14 @@ cargo clippy --all-targets -- -D warnings
 # フォーマットチェック
 cargo fmt --check
 ```
+
+## リリース
+
+`Cargo.toml` の `version` を更新して `main` にマージしたあと、同じ番号のタグを push します。タグの先頭に `v` は付けません。
+
+```bash
+git tag 0.1.0
+git push origin 0.1.0
+```
+
+GitHub Actions（`.github/workflows/release.yml`）が各 OS 向けのバイナリをビルドし、SHA-256 のチェックサムと一緒に GitHub Releases へ添付します。
