@@ -5,7 +5,7 @@
 左ペインでインデントされたテキスト（または既存の `tree` コマンド出力）を編集すると、右ペインにリアルタイムで `├── ` / `└── ` / `│   ` 形式のディレクトリツリー図が表示されます。
 
 ```text
- └── Directory Tree Editor          [F1] ヘルプ  [F2] Dark  [F3] Vim ON  [Ctrl+y] Copy  [Ctrl+q] 終了
+ └── Directory Tree Editor          [F1] ヘルプ  [F3] Vim ON  [Ctrl+y] Copy  [Ctrl+q] 終了
 ╭ 入力  -- NORMAL -- ──────────── 7 行 ╮╭ プレビュー ─────────── 3 フォルダ · 4 ファイル ╮
 │ src/                                 ││ src/                                           │
 │   components/                        ││ ├── components/                                │
@@ -20,7 +20,7 @@
 ## 技術スタック
 
 - **Rust (Edition 2024)**
-- **[ratatui](https://ratatui.rs/) + [crossterm](https://docs.rs/crossterm/)** — 左右分割 TUI・Dark/Light テーマ・モーダル描画
+- **[ratatui](https://ratatui.rs/) + [crossterm](https://docs.rs/crossterm/)** — 左右分割 TUI・モーダル描画
 - **[tokio](https://tokio.rs/)** — `EventStream` と `tokio::select!` による非同期イベントループ・マルチキー待機（`timeoutlen`）・通知トースト管理
 - **[arboard](https://docs.rs/arboard/)** — システムクリップボード連携（コピー・Vim `unnamedplus` 連動）
 - **[clap](https://docs.rs/clap/)** — CLI 引数パース（`--print`・`--vim` / `--no-vim`・`--vimrc`・`--nvim`）
@@ -87,7 +87,6 @@ tree_editor_tui --nvim
 | `Ctrl+y` / `Alt+c` / `:copy` | 生成されたツリー図をクリップボードへコピー |
 | `:w [path]` | ツリー図をコピー（`path` 指定時はファイルへ書き出し） |
 | `F1` / `:help` | キー操作ヘルプを表示（右プレビュー上では `?` でも表示） |
-| `F2` / `Alt+t` | テーマ切り替え（Dark / Light） |
 | `F3` / `Alt+v` / `:vim` | Vim ON/OFF・`vimrc` 設定モーダルを開く |
 | `Alt+←` / `Alt+→` | 左エディタと右プレビューのフォーカス切り替え |
 | `Ctrl+q` / `:q` | 終了 |
@@ -103,7 +102,7 @@ tree_editor_tui --nvim
 | キー / コマンド | 動作 |
 | --- | --- |
 | `Ctrl+q` | 保存の確認をせずに終了 |
-| `F1` / `F2` | ヘルプ / テーマ切り替え（Neovim の配色は変わりません） |
+| `F1` | ヘルプを表示 |
 | `Alt+c` | ツリー図をクリップボードへコピー |
 | `Alt+←` / `Alt+→` | 左エディタと右プレビューのフォーカス切り替え |
 
@@ -158,7 +157,7 @@ set number
 
 ## 設定ファイルの保存先
 
-TUI 内で変更したテーマ・Vim ON/OFF・`vimrc` は以下に自動保存されます（`$XDG_CONFIG_HOME` が設定されている場合はその配下）：
+TUI 内で変更した Vim ON/OFF・`vimrc` は以下に自動保存されます（`$XDG_CONFIG_HOME` が設定されている場合はその配下）：
 
 - `~/.config/tree_editor_tui/config.toml`
 - `~/.config/tree_editor_tui/vimrc`

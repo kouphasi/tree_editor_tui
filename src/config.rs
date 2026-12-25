@@ -5,14 +5,10 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::ui::theme::ThemeMode;
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
     #[serde(default = "default_true")]
     pub vim_enabled: bool,
-    #[serde(default)]
-    pub theme: ThemeMode,
 }
 
 fn default_true() -> bool {
@@ -21,10 +17,7 @@ fn default_true() -> bool {
 
 impl Default for AppConfig {
     fn default() -> Self {
-        Self {
-            vim_enabled: true,
-            theme: ThemeMode::Dark,
-        }
+        Self { vim_enabled: true }
     }
 }
 

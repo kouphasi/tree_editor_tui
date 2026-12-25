@@ -20,7 +20,6 @@ use crate::{
     ui::{
         modals::{VimModalFocus, VimSettingsModalState},
         render_app,
-        theme::ThemeMode,
     },
     vim::{VimEffect, VimEngine},
 };
@@ -57,7 +56,6 @@ pub struct App {
     pub vimrc_source: String,
     /// `--nvim` 指定時のみ。`buffer` には Neovim 側の本文の写しが入る
     pub nvim: Option<NvimSession>,
-    pub theme_mode: ThemeMode,
     pub focus: PaneFocus,
     pub modal: ActiveModal,
     pub tree: Tree,
@@ -97,7 +95,6 @@ impl App {
             vim,
             vimrc_source,
             nvim: None,
-            theme_mode: saved_cfg.theme,
             focus: PaneFocus::Editor,
             modal: ActiveModal::None,
             tree: Vec::new(),
@@ -227,7 +224,6 @@ impl App {
     fn persist_settings(&self) {
         self.config_store.save_config(&AppConfig {
             vim_enabled: self.vim.enabled,
-            theme: self.theme_mode,
         });
     }
 
@@ -320,18 +316,8 @@ impl App {
                 self.modal = ActiveModal::Help;
                 return;
             }
-            KeyCode::F(2) => {
-                self.theme_mode = self.theme_mode.toggle();
-                self.persist_settings();
-                return;
-            }
             KeyCode::F(3) => {
                 self.open_vim_settings();
-                return;
-            }
-            KeyCode::Char('t') if alt => {
-                self.theme_mode = self.theme_mode.toggle();
-                self.persist_settings();
                 return;
             }
             KeyCode::Char('v') if alt => {
@@ -617,7 +603,7 @@ impl App {
 /// Neovim に渡さず、アプリのショートカットとして扱うキー
 fn is_reserved_in_nvim(key: &KeyEvent) -> bool {
     match key.code {
-        KeyCode::F(1 | 2) => true,
+        KeyCode::F(1) => true,
         KeyCode::Char('c') | KeyCode::Left | KeyCode::Right => {
             key.modifiers.contains(KeyModifiers::ALT)
         }
