@@ -225,7 +225,7 @@ impl App {
 
     fn open_vim_settings(&mut self) {
         if self.nvim.is_some() {
-            self.set_status("--nvim では Neovim 自身の設定が使われます");
+            self.set_status("--nvim の設定は Neovim の設定ファイルか nvim.lua に書いてください");
             return;
         }
         self.modal = ActiveModal::VimSettings(VimSettingsModalState::new(
@@ -690,6 +690,8 @@ pub async fn run_event_loop<B: Backend>(terminal: &mut Terminal<B>, app: &mut Ap
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::*;
     use ratatui::backend::TestBackend;
     use unicode_width::UnicodeWidthStr;
@@ -768,7 +770,11 @@ mod tests {
 
     /// ユーザー設定を読まない Neovim をつないだ App。nvim がない環境では None を返す
     fn nvim_app() -> Option<(App, Terminal<TestBackend>)> {
-        let session = match NvimSession::spawn(&["--clean"]) {
+        nvim_app_with_config(None)
+    }
+
+    fn nvim_app_with_config(config: Option<&Path>) -> Option<(App, Terminal<TestBackend>)> {
+        let session = match NvimSession::spawn(&["--clean"], config) {
             Ok(session) => session,
             Err(e) => {
                 eprintln!("skip: {e}");
@@ -806,6 +812,7 @@ mod tests {
             let code = match c {
                 '\n' => KeyCode::Enter,
                 '\x1b' => KeyCode::Esc,
+                '\t' => KeyCode::Tab,
                 c => KeyCode::Char(c),
             };
             app.handle_terminal_event(Event::Key(KeyEvent::new(code, KeyModifiers::NONE)));
@@ -845,6 +852,30 @@ mod tests {
         let written = fs::read_to_string(&path).unwrap();
         fs::remove_file(&path).unwrap();
         assert_eq!(written, format!("{expected}\nx\n"));
+    }
+
+    #[tokio::test]
+    async fn nvim_applies_editor_specific_lua() {
+        let path = std::env::temp_dir().join(format!("tree_editor_tui_{}.lua", std::process::id()));
+        // 途中でエラーになっても、それまでの設定は有効で編集を続けられる
+        fs::write(
+            &path,
+            "vim.bo.shiftwidth = 2\nvim.bo.expandtab = true\nvim.bo.tabstop = 2\nerror('boom')\n",
+        )
+        .unwrap();
+        let Some((mut app, mut terminal)) = nvim_app_with_config(Some(&path)) else {
+            fs::remove_file(&path).unwrap();
+            return;
+        };
+        pump_until(&mut app, &mut terminal, |_, screen| screen.contains("boom")).await;
+        fs::remove_file(&path).unwrap();
+
+        type_keys(&mut app, "\nisrc/\n\tmain.rs\x1b");
+        pump_until(&mut app, &mut terminal, |app, _| {
+            app.buffer.text() == "src/\n  main.rs"
+                && app.formatted_tree_text() == "src/\n└── main.rs"
+        })
+        .await;
     }
 
     #[tokio::test]

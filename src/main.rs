@@ -58,11 +58,13 @@ fn install_panic_hook() {
 async fn main() -> Result<()> {
     let cli = Cli::parse();
     let config_store = ConfigStore::resolve(cli.vimrc.clone());
+    // 起動エラーを通常の画面に表示できるよう、代替画面へ切り替える前に起動する
+    let nvim = cli
+        .nvim
+        .then(|| NvimSession::spawn(&[], config_store.nvim_lua()))
+        .transpose()?;
     let mut app = App::new(&cli, config_store);
-    if cli.nvim {
-        // 起動エラーを通常の画面に表示できるよう、代替画面へ切り替える前に起動する
-        app.nvim = Some(NvimSession::spawn(&[])?);
-    }
+    app.nvim = nvim;
 
     install_panic_hook();
 

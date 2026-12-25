@@ -111,6 +111,19 @@ tree_editor_tui --nvim
 
 末尾が `/` の行で自動的に1段深く字下げする機能は、Neovim モードにはありません。
 
+### このエディタだけの Neovim 設定
+
+`~/.config/tree_editor_tui/nvim.lua` を作ると、`--nvim` で起動したときだけ、普段の Neovim 設定のあとに読み込みます。普段の Neovim には影響しません。
+
+```lua
+-- Tab で半角スペースを2つ入れる
+vim.bo.tabstop = 2
+vim.bo.shiftwidth = 2
+vim.bo.expandtab = true
+```
+
+プレビューは Neovim の `tabstop` に関係なくタブを幅4として階層を判定します。タブとスペースを混ぜると、見た目と違う階層になることがあります。
+
 ## Vim モードと対応する `vimrc` 記述
 
 `F3` / `:vim` で開く設定モーダル、または `~/.config/tree_editor_tui/vimrc` に記述できます。
