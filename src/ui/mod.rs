@@ -3,6 +3,7 @@ pub mod modals;
 pub mod nvim_pane;
 pub mod preview_pane;
 pub mod theme;
+pub mod toast;
 
 use ratatui::{
     Frame,
@@ -12,12 +13,13 @@ use ratatui::{
     widgets::{Block, Paragraph},
 };
 
-use crate::app::{ActiveModal, App, PaneFocus};
+use crate::app::{ActiveModal, App, CopyToast, PaneFocus};
 use editor_pane::{EditorRenderContext, render_editor_pane};
 use modals::{render_help_modal, render_vim_settings_modal};
 use nvim_pane::{NvimRenderContext, render_nvim_pane};
 use preview_pane::{PreviewRenderContext, render_preview_pane};
 use theme::Palette;
+use toast::render_copy_toast;
 
 pub fn render_app(frame: &mut Frame, app: &mut App) {
     let p = Palette::for_mode(app.theme_mode);
@@ -83,6 +85,9 @@ pub fn render_app(frame: &mut Frame, app: &mut App) {
             focused: app.focus == PaneFocus::Preview,
         },
     );
+    if let Some(toast) = app.copy_toast {
+        render_copy_toast(frame, panes[1], toast, p);
+    }
 
     match &mut app.modal {
         ActiveModal::None => {}
@@ -129,7 +134,7 @@ fn render_toolbar(frame: &mut Frame, area: ratatui::layout::Rect, app: &App, p: 
         Span::styled(" [F3] Vim OFF ", Style::default().fg(p.ink_secondary))
     };
 
-    let copy_badge = if app.copied_toast_active {
+    let copy_badge = if matches!(app.copy_toast, Some(CopyToast::Copied { .. })) {
         Span::styled(
             " ✓ Copied! ",
             Style::default()

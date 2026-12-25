@@ -26,13 +26,21 @@ use crate::{
 };
 
 const CHORD_TIMEOUT: Duration = Duration::from_millis(500);
-const TOAST_DURATION: Duration = Duration::from_millis(1500);
+const TOAST_DURATION: Duration = Duration::from_millis(2000);
 const STATUS_DURATION: Duration = Duration::from_millis(2800);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PaneFocus {
     Editor,
     Preview,
+}
+
+/// コピー操作の結果。プレビュー中央に一定時間表示する
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CopyToast {
+    Copied { lines: usize },
+    Empty,
+    Failed,
 }
 
 #[derive(Debug, Clone)]
@@ -56,7 +64,7 @@ pub struct App {
     pub tree_lines: Vec<TreeLine>,
     pub tree_source_lines: Vec<usize>,
     pub preview_scroll_row: usize,
-    pub copied_toast_active: bool,
+    pub copy_toast: Option<CopyToast>,
     pub status_message: Option<String>,
     pub should_quit: bool,
     config_store: ConfigStore,
@@ -96,7 +104,7 @@ impl App {
             tree_lines: Vec::new(),
             tree_source_lines: Vec::new(),
             preview_scroll_row: 0,
-            copied_toast_active: false,
+            copy_toast: None,
             status_message: None,
             should_quit: false,
             config_store,
@@ -163,7 +171,7 @@ impl App {
 
     pub fn on_toast_timeout(&mut self) {
         self.toast_deadline = None;
-        self.copied_toast_active = false;
+        self.copy_toast = None;
     }
 
     pub fn on_status_timeout(&mut self) {
@@ -179,18 +187,18 @@ impl App {
     /// コピーに失敗したときだけ false を返す（空のツリーは失敗とみなさない）
     pub fn copy_tree_to_clipboard(&mut self) -> bool {
         let tree_text = self.formatted_tree_text();
-        if tree_text.is_empty() {
-            self.set_status("コピーするツリーが空です");
-            return true;
-        }
-        if self.vim.clipboard.write_direct(&tree_text) {
-            self.copied_toast_active = true;
-            self.toast_deadline = Some(Instant::now() + TOAST_DURATION);
-            true
+        let toast = if tree_text.is_empty() {
+            CopyToast::Empty
+        } else if self.vim.clipboard.write_direct(&tree_text) {
+            CopyToast::Copied {
+                lines: self.tree_lines.len(),
+            }
         } else {
-            self.set_status("クリップボードへのアクセスに失敗しました");
-            false
-        }
+            CopyToast::Failed
+        };
+        self.copy_toast = Some(toast);
+        self.toast_deadline = Some(Instant::now() + TOAST_DURATION);
+        toast != CopyToast::Failed
     }
 
     /// コピーまたは書き出しに失敗したときだけ false を返す
@@ -766,6 +774,31 @@ mod tests {
                 .keymaps
                 .has_prefix_in_context(crate::vim::keymap::MapContext::Normal, "H")
         );
+    }
+
+    #[test]
+    fn copy_shows_result_over_preview_even_on_narrow_screen() {
+        let mut app = App::new_for_test();
+        let mut terminal = Terminal::new(TestBackend::new(60, 12)).unwrap();
+        let mut press_copy = |app: &mut App| {
+            app.handle_terminal_event(Event::Key(KeyEvent::new(
+                KeyCode::Char('c'),
+                KeyModifiers::ALT,
+            )));
+            terminal.draw(|frame| render_app(frame, app)).unwrap();
+            buffer_to_screen_text(terminal.backend().buffer())
+        };
+
+        assert!(press_copy(&mut app).contains("コピーする内容がありません"));
+
+        type_keys(&mut app, "isrc/\na.rs");
+        let screen = press_copy(&mut app);
+        assert!(screen.contains("✓ コピーしました（2 行）"), "{screen}");
+
+        app.on_toast_timeout();
+        terminal.draw(|frame| render_app(frame, &mut app)).unwrap();
+        let screen = buffer_to_screen_text(terminal.backend().buffer());
+        assert!(!screen.contains("コピーしました"));
     }
 
     /// ユーザー設定を読まない Neovim をつないだ App。nvim がない環境では None を返す
