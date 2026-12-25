@@ -22,7 +22,7 @@ use theme::Palette;
 use toast::render_copy_toast;
 
 pub fn render_app(frame: &mut Frame, app: &mut App) {
-    let p = Palette::for_mode(app.theme_mode);
+    let p = Palette::DARK;
     let area = frame.area();
 
     // 全体背景
@@ -155,10 +155,6 @@ fn render_toolbar(frame: &mut Frame, area: ratatui::layout::Rect, app: &App, p: 
 
     let actions = Line::from(vec![
         Span::styled(" [F1] ヘルプ ", Style::default().fg(p.ink_secondary)),
-        Span::styled(
-            format!(" [F2] {} ", app.theme_mode.label()),
-            Style::default().fg(p.ink_secondary),
-        ),
         vim_badge,
         Span::raw(" "),
         copy_badge,

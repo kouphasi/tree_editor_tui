@@ -102,10 +102,6 @@ const NVIM_HINTS: &[(&str, &str)] = &[
     ("Alt+c / :w", "生成されたツリー図をクリップボードへコピー"),
     (":w path", "ツリー図をファイルへ書き出し"),
     (
-        "F2",
-        "テーマ切り替え（Dark / Light、Neovim の配色は対象外）",
-    ),
-    (
         "Alt+← / Alt+→",
         "左エディタと右プレビューのフォーカス切り替え",
     ),
@@ -154,7 +150,6 @@ pub fn render_help_modal(frame: &mut Frame, area: Rect, nvim_mode: bool, p: Pale
             ":w [path]",
             "ツリー図をコピー（path指定時はファイルへ書き出し）",
         ),
-        ("F2", "テーマ切り替え（Dark / Light）"),
         ("F3 / :vim", "Vim ON/OFF および vimrc 設定モーダルを開く"),
         (
             "Alt+← / Alt+→",
