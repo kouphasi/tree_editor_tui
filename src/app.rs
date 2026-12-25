@@ -311,6 +311,10 @@ impl App {
         }
 
         // 3. モーダル非表示時の共通ショートカット
+        if is_alt_copy_key(&key) {
+            self.copy_tree_to_clipboard();
+            return;
+        }
         match key.code {
             KeyCode::F(1) => {
                 self.modal = ActiveModal::Help;
@@ -325,10 +329,6 @@ impl App {
                 return;
             }
             KeyCode::Char('y') if ctrl => {
-                self.copy_tree_to_clipboard();
-                return;
-            }
-            KeyCode::Char('c') if alt => {
                 self.copy_tree_to_clipboard();
                 return;
             }
@@ -600,13 +600,27 @@ impl App {
     }
 }
 
+/// `Alt+c` によるコピー操作かどうか。
+/// macOS で Option を Meta として送らない端末では `Option+c` が `ç`（`Option+Shift+c` は `Ç`）として届く。
+fn is_alt_copy_key(key: &KeyEvent) -> bool {
+    if key.modifiers.contains(KeyModifiers::CONTROL) {
+        return false;
+    }
+    match key.code {
+        KeyCode::Char('c' | 'C') => key.modifiers.contains(KeyModifiers::ALT),
+        KeyCode::Char('ç' | 'Ç') => true,
+        _ => false,
+    }
+}
+
 /// Neovim に渡さず、アプリのショートカットとして扱うキー
 fn is_reserved_in_nvim(key: &KeyEvent) -> bool {
+    if is_alt_copy_key(key) {
+        return true;
+    }
     match key.code {
         KeyCode::F(1) => true,
-        KeyCode::Char('c') | KeyCode::Left | KeyCode::Right => {
-            key.modifiers.contains(KeyModifiers::ALT)
-        }
+        KeyCode::Left | KeyCode::Right => key.modifiers.contains(KeyModifiers::ALT),
         _ => false,
     }
 }
@@ -785,6 +799,74 @@ mod tests {
         terminal.draw(|frame| render_app(frame, &mut app)).unwrap();
         let screen = buffer_to_screen_text(terminal.backend().buffer());
         assert!(!screen.contains("コピーしました"));
+    }
+
+    #[test]
+    fn alt_copy_handles_macos_option_c_and_uppercase() {
+        let mut app = App::new_for_test();
+        let mut terminal = Terminal::new(TestBackend::new(60, 12)).unwrap();
+        type_keys(&mut app, "isrc/\na.rs");
+
+        for key in [
+            KeyEvent::new(KeyCode::Char('ç'), KeyModifiers::NONE),
+            KeyEvent::new(KeyCode::Char('ç'), KeyModifiers::ALT),
+            KeyEvent::new(KeyCode::Char('Ç'), KeyModifiers::SHIFT),
+            KeyEvent::new(KeyCode::Char('C'), KeyModifiers::ALT | KeyModifiers::SHIFT),
+        ] {
+            assert!(is_reserved_in_nvim(&key), "key={key:?}");
+            app.on_toast_timeout();
+            app.handle_terminal_event(Event::Key(key));
+            terminal.draw(|frame| render_app(frame, &mut app)).unwrap();
+            let screen = buffer_to_screen_text(terminal.backend().buffer());
+            assert!(
+                screen.contains("✓ コピーしました（2 行）"),
+                "key={key:?}\n{screen}"
+            );
+            assert_eq!(app.buffer.text(), "src/\n\ta.rs");
+        }
+
+        // Ctrl 併用の Alt+c や通常の c はコピーショートカットにならない
+        assert!(!is_alt_copy_key(&KeyEvent::new(
+            KeyCode::Char('c'),
+            KeyModifiers::NONE
+        )));
+        assert!(!is_alt_copy_key(&KeyEvent::new(
+            KeyCode::Char('c'),
+            KeyModifiers::CONTROL | KeyModifiers::ALT
+        )));
+    }
+
+    #[tokio::test]
+    async fn nvim_alt_copy_and_macos_option_c_show_toast() {
+        let Some((mut app, mut terminal)) = nvim_app() else {
+            return;
+        };
+        pump_until(&mut app, &mut terminal, |app, _| {
+            app.nvim.as_ref().unwrap().ready
+        })
+        .await;
+
+        type_keys(&mut app, "isrc/\n  a.rs");
+        pump_until(&mut app, &mut terminal, |app, _| {
+            app.formatted_tree_text() == "src/\n└── a.rs"
+        })
+        .await;
+
+        // 挿入モードのまま Option+c (ç) や Alt+c を押しても Neovim に文字が入らずコピー通知が出る
+        for key in [
+            KeyEvent::new(KeyCode::Char('ç'), KeyModifiers::NONE),
+            KeyEvent::new(KeyCode::Char('c'), KeyModifiers::ALT),
+        ] {
+            app.on_toast_timeout();
+            app.handle_terminal_event(Event::Key(key));
+            terminal.draw(|frame| render_app(frame, &mut app)).unwrap();
+            let screen = buffer_to_screen_text(terminal.backend().buffer());
+            assert!(
+                screen.contains("✓ コピーしました（2 行）"),
+                "key={key:?}\n{screen}"
+            );
+        }
+        assert_eq!(app.buffer.text(), "src/\n  a.rs");
     }
 
     /// ユーザー設定を読まない Neovim をつないだ App。nvim がない環境では None を返す
