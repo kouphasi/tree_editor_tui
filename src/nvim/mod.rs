@@ -5,6 +5,7 @@ pub mod keys;
 
 use std::{
     io::{BufReader, BufWriter, Write},
+    path::Path,
     process::{Child, Command, Stdio},
     sync::mpsc as std_mpsc,
     thread,
@@ -19,6 +20,8 @@ use tokio::sync::mpsc;
 use grid::Grid;
 
 const SETUP_LUA: &str = include_str!("setup.lua");
+/// このエディタ専用の設定ファイルのパスを `setup.lua` へ渡す環境変数
+const CONFIG_ENV: &str = "TREE_EDITOR_TUI_NVIM_LUA";
 
 const REQUEST: u64 = 0;
 const RESPONSE: u64 = 1;
@@ -53,8 +56,14 @@ pub struct NvimSession {
 }
 
 impl NvimSession {
-    pub fn spawn(extra_args: &[&str]) -> Result<Self> {
-        let mut child = Command::new("nvim")
+    /// `config` は、普段の Neovim 設定とツリー編集用バッファの準備が済んだあとに実行する Lua ファイル
+    pub fn spawn(extra_args: &[&str], config: Option<&Path>) -> Result<Self> {
+        let mut command = Command::new("nvim");
+        match config {
+            Some(path) => command.env(CONFIG_ENV, path),
+            None => command.env_remove(CONFIG_ENV),
+        };
+        let mut child = command
             .arg("--embed")
             .args(extra_args)
             .arg("-c")

@@ -40,3 +40,10 @@ vim.api.nvim_create_autocmd("VimLeavePre", {
 })
 
 vim.rpcnotify(chan, "tree_ready", buf)
+
+-- このエディタ専用の設定。エラーになっても編集は続けられるよう、準備がすべて済んだ最後に実行する。
+local config = vim.env.TREE_EDITOR_TUI_NVIM_LUA
+if config then
+  vim.env.TREE_EDITOR_TUI_NVIM_LUA = nil
+  dofile(config)
+end
