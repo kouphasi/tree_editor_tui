@@ -1,9 +1,14 @@
 use std::{fs, io, time::Duration};
 
-use anyhow::Result;
-use crossterm::event::{Event, EventStream, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use anyhow::{Result, bail};
+use crossterm::{
+    cursor::SetCursorStyle,
+    event::{Event, EventStream, KeyCode, KeyEvent, KeyEventKind, KeyModifiers},
+    execute,
+};
 use futures::StreamExt;
 use ratatui::{Terminal, backend::Backend};
+use rmpv::Value;
 use tokio::time::Instant;
 
 use crate::{
@@ -11,6 +16,7 @@ use crate::{
     config::{AppConfig, ConfigStore},
     domain::{Tree, TreeLine, format_tree_lines, lines_to_text, parse_tree_with_source_lines},
     editor::{EditorBuffer, History, Pos, buffer::char_len},
+    nvim::{NvimEvent, NvimSession, grid::CursorShape},
     ui::{
         modals::{VimModalFocus, VimSettingsModalState},
         render_app,
@@ -41,6 +47,8 @@ pub struct App {
     pub history: History,
     pub vim: VimEngine,
     pub vimrc_source: String,
+    /// `--nvim` 指定時のみ。`buffer` には Neovim 側の本文の写しが入る
+    pub nvim: Option<NvimSession>,
     pub theme_mode: ThemeMode,
     pub focus: PaneFocus,
     pub modal: ActiveModal,
@@ -80,6 +88,7 @@ impl App {
             history: History::new(),
             vim,
             vimrc_source,
+            nvim: None,
             theme_mode: saved_cfg.theme,
             focus: PaneFocus::Editor,
             modal: ActiveModal::None,
@@ -104,6 +113,7 @@ impl App {
             vim: true,
             no_vim: false,
             vimrc: None,
+            nvim: false,
         };
         let mut app = Self::new(&cli, ConfigStore::in_memory());
         app.vim = app
@@ -166,21 +176,25 @@ impl App {
         self.status_deadline = Some(Instant::now() + STATUS_DURATION);
     }
 
-    pub fn copy_tree_to_clipboard(&mut self) {
+    /// コピーに失敗したときだけ false を返す（空のツリーは失敗とみなさない）
+    pub fn copy_tree_to_clipboard(&mut self) -> bool {
         let tree_text = self.formatted_tree_text();
         if tree_text.is_empty() {
             self.set_status("コピーするツリーが空です");
-            return;
+            return true;
         }
         if self.vim.clipboard.write_direct(&tree_text) {
             self.copied_toast_active = true;
             self.toast_deadline = Some(Instant::now() + TOAST_DURATION);
+            true
         } else {
             self.set_status("クリップボードへのアクセスに失敗しました");
+            false
         }
     }
 
-    fn write_tree_or_copy(&mut self, path: Option<String>) {
+    /// コピーまたは書き出しに失敗したときだけ false を返す
+    fn write_tree_or_copy(&mut self, path: Option<String>) -> bool {
         match path {
             None => self.copy_tree_to_clipboard(),
             Some(p) => {
@@ -189,8 +203,14 @@ impl App {
                     content.push('\n');
                 }
                 match fs::write(&p, content) {
-                    Ok(()) => self.set_status(format!("\"{p}\" にツリー図を保存しました")),
-                    Err(e) => self.set_status(format!("保存エラー ({p}): {e}")),
+                    Ok(()) => {
+                        self.set_status(format!("\"{p}\" にツリー図を保存しました"));
+                        true
+                    }
+                    Err(e) => {
+                        self.set_status(format!("保存エラー ({p}): {e}"));
+                        false
+                    }
                 }
             }
         }
@@ -204,6 +224,10 @@ impl App {
     }
 
     fn open_vim_settings(&mut self) {
+        if self.nvim.is_some() {
+            self.set_status("--nvim では Neovim 自身の設定が使われます");
+            return;
+        }
         self.modal = ActiveModal::VimSettings(VimSettingsModalState::new(
             self.vim.enabled,
             &self.vimrc_source,
@@ -239,7 +263,12 @@ impl App {
             }
             ActiveModal::Help => {}
             ActiveModal::None => {
-                if self.focus == PaneFocus::Editor {
+                if self.focus != PaneFocus::Editor {
+                    return;
+                }
+                if let Some(nvim) = &self.nvim {
+                    nvim.paste(data);
+                } else {
                     self.vim
                         .handle_paste(data, &mut self.buffer, &mut self.history);
                 }
@@ -268,6 +297,13 @@ impl App {
                 return;
             }
             ActiveModal::None => {}
+        }
+
+        if self.nvim.is_some() && self.focus == PaneFocus::Editor && !is_reserved_in_nvim(&key) {
+            if let Some(nvim) = &self.nvim {
+                nvim.send_key(key);
+            }
+            return;
         }
 
         // 3. モーダル非表示時の共通ショートカット
@@ -324,6 +360,57 @@ impl App {
                 self.apply_vim_effect(effect);
             }
         }
+    }
+
+    pub fn handle_nvim_message(&mut self, message: Option<Value>) -> Result<()> {
+        let mut next = Some(message);
+        // 届いている分をまとめて処理し、再描画の回数を抑える
+        while let Some(message) = next {
+            let Some(nvim) = &mut self.nvim else {
+                return Ok(());
+            };
+            let event = nvim.process(message);
+            next = nvim.try_recv().map(Some);
+            if let Some(event) = event {
+                self.apply_nvim_event(event)?;
+            }
+        }
+        self.sync_tree_if_needed();
+        Ok(())
+    }
+
+    fn apply_nvim_event(&mut self, event: NvimEvent) -> Result<()> {
+        let Some(nvim) = &self.nvim else {
+            return Ok(());
+        };
+        match event {
+            NvimEvent::TextChanged | NvimEvent::CursorMoved => {
+                if event == NvimEvent::TextChanged {
+                    self.buffer.set_text(&nvim.lines.join("\n"));
+                }
+                self.buffer.set_cursor(Pos {
+                    row: nvim.cursor_row,
+                    col: 0,
+                });
+            }
+            NvimEvent::Write { request_id, path } => {
+                self.sync_tree_if_needed();
+                let ok = self.write_tree_or_copy(path);
+                if let Some(nvim) = &self.nvim {
+                    nvim.reply(request_id, ok);
+                }
+            }
+            NvimEvent::Error(msg) => self.set_status(format!("Neovim: {msg}")),
+            NvimEvent::Exited => {
+                if !nvim.ready {
+                    bail!(
+                        "Neovim が起動途中で終了しました。`nvim` 単体で起動できるか確認してください"
+                    );
+                }
+                self.should_quit = true;
+            }
+        }
+        Ok(())
     }
 
     fn apply_vim_effect(&mut self, effect: VimEffect) {
@@ -519,14 +606,46 @@ impl App {
     }
 }
 
+/// Neovim に渡さず、アプリのショートカットとして扱うキー
+fn is_reserved_in_nvim(key: &KeyEvent) -> bool {
+    match key.code {
+        KeyCode::F(1 | 2) => true,
+        KeyCode::Char('c') | KeyCode::Left | KeyCode::Right => {
+            key.modifiers.contains(KeyModifiers::ALT)
+        }
+        _ => false,
+    }
+}
+
+async fn recv_nvim(nvim: &mut Option<NvimSession>) -> Option<Value> {
+    match nvim {
+        Some(nvim) => nvim.recv().await,
+        None => std::future::pending().await,
+    }
+}
+
 pub async fn run_event_loop<B: Backend>(terminal: &mut Terminal<B>, app: &mut App) -> Result<()> {
     let mut events = EventStream::new();
+    let mut cursor_shape = None;
 
     loop {
         terminal.draw(|frame| render_app(frame, app))?;
 
         if app.should_quit {
             break;
+        }
+
+        if let Some(nvim) = &app.nvim
+            && cursor_shape != Some(nvim.screen.cursor_shape)
+        {
+            let shape = nvim.screen.cursor_shape;
+            cursor_shape = Some(shape);
+            let style = match shape {
+                CursorShape::Block => SetCursorStyle::SteadyBlock,
+                CursorShape::Vertical => SetCursorStyle::SteadyBar,
+                CursorShape::Horizontal => SetCursorStyle::SteadyUnderScore,
+            };
+            execute!(io::stderr(), style)?;
         }
 
         let chord_deadline = app.chord_deadline;
@@ -541,6 +660,7 @@ pub async fn run_event_loop<B: Backend>(terminal: &mut Terminal<B>, app: &mut Ap
                     None => break,
                 }
             }
+            message = recv_nvim(&mut app.nvim) => app.handle_nvim_message(message)?,
             () = async {
                 if let Some(d) = chord_deadline {
                     tokio::time::sleep_until(d).await;
@@ -644,5 +764,109 @@ mod tests {
                 .keymaps
                 .has_prefix_in_context(crate::vim::keymap::MapContext::Normal, "H")
         );
+    }
+
+    /// ユーザー設定を読まない Neovim をつないだ App。nvim がない環境では None を返す
+    fn nvim_app() -> Option<(App, Terminal<TestBackend>)> {
+        let session = match NvimSession::spawn(&["--clean"]) {
+            Ok(session) => session,
+            Err(e) => {
+                eprintln!("skip: {e}");
+                return None;
+            }
+        };
+        let mut app = App::new_for_test();
+        app.nvim = Some(session);
+        Some((app, Terminal::new(TestBackend::new(100, 24)).unwrap()))
+    }
+
+    async fn pump_until(
+        app: &mut App,
+        terminal: &mut Terminal<TestBackend>,
+        cond: impl Fn(&App, &str) -> bool,
+    ) {
+        let mut screen = String::new();
+        let result = tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                terminal.draw(|frame| render_app(frame, app)).unwrap();
+                screen = buffer_to_screen_text(terminal.backend().buffer());
+                if cond(app, &screen) {
+                    break;
+                }
+                let message = recv_nvim(&mut app.nvim).await;
+                app.handle_nvim_message(message).unwrap();
+            }
+        })
+        .await;
+        assert!(result.is_ok(), "timed out; screen:\n{screen}");
+    }
+
+    fn type_keys(app: &mut App, text: &str) {
+        for c in text.chars() {
+            let code = match c {
+                '\n' => KeyCode::Enter,
+                '\x1b' => KeyCode::Esc,
+                c => KeyCode::Char(c),
+            };
+            app.handle_terminal_event(Event::Key(KeyEvent::new(code, KeyModifiers::NONE)));
+        }
+    }
+
+    #[tokio::test]
+    async fn nvim_edits_update_preview_and_wq_writes_tree() {
+        let Some((mut app, mut terminal)) = nvim_app() else {
+            return;
+        };
+        pump_until(&mut app, &mut terminal, |app, _| {
+            app.nvim.as_ref().unwrap().ready
+        })
+        .await;
+
+        type_keys(&mut app, "isrc/\n  日本語.ts\nREADME.md\x1b");
+        pump_until(&mut app, &mut terminal, |app, screen| {
+            app.formatted_tree_text() == "src/\n├── 日本語.ts\n└── README.md"
+                && screen.contains("  日本語.ts")
+        })
+        .await;
+
+        // autoindent で入った字下げを戻し、貼り付けも反映されることを確認する
+        type_keys(&mut app, "0D");
+        app.handle_terminal_event(Event::Paste("LICENSE\ndocs/".into()));
+        let expected = "src/\n└── 日本語.ts\nLICENSE\ndocs/";
+        pump_until(&mut app, &mut terminal, |app, _| {
+            app.formatted_tree_text() == expected && app.buffer.cursor().row == 3
+        })
+        .await;
+
+        let path = std::env::temp_dir().join(format!("tree_editor_tui_{}.txt", std::process::id()));
+        // 終了直前の変更も取りこぼさない
+        type_keys(&mut app, &format!("ox\x1b:wq {}\n", path.display()));
+        pump_until(&mut app, &mut terminal, |app, _| app.should_quit).await;
+        let written = fs::read_to_string(&path).unwrap();
+        fs::remove_file(&path).unwrap();
+        assert_eq!(written, format!("{expected}\nx\n"));
+    }
+
+    #[tokio::test]
+    async fn nvim_keeps_running_when_write_fails() {
+        let Some((mut app, mut terminal)) = nvim_app() else {
+            return;
+        };
+        pump_until(&mut app, &mut terminal, |app, _| {
+            app.nvim.as_ref().unwrap().ready
+        })
+        .await;
+        type_keys(&mut app, "ia\x1b:wq /nonexistent-dir/tree.txt\n");
+        pump_until(&mut app, &mut terminal, |app, screen| {
+            app.status_message
+                .as_deref()
+                .is_some_and(|m| m.starts_with("保存エラー"))
+                && screen.contains("E37")
+        })
+        .await;
+        assert!(!app.should_quit);
+
+        type_keys(&mut app, "\n:q!\n");
+        pump_until(&mut app, &mut terminal, |app, _| app.should_quit).await;
     }
 }

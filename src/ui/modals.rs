@@ -98,7 +98,28 @@ fn centered_rect(percent_x: u16, percent_y: u16, area: Rect) -> Rect {
         .split(vert[1])[1]
 }
 
-pub fn render_help_modal(frame: &mut Frame, area: Rect, p: Palette) {
+const NVIM_HINTS: &[(&str, &str)] = &[
+    ("Alt+c / :w", "生成されたツリー図をクリップボードへコピー"),
+    (":w path", "ツリー図をファイルへ書き出し"),
+    (
+        "F2",
+        "テーマ切り替え（Dark / Light、Neovim の配色は対象外）",
+    ),
+    (
+        "Alt+← / Alt+→",
+        "左エディタと右プレビューのフォーカス切り替え",
+    ),
+    ("F1", "このヘルプを表示（プレビュー上では ? でも表示）"),
+    (
+        "Ctrl+q / :q!",
+        "終了（--print 指定時はツリー図を標準出力へ出す）",
+    ),
+    (":wq", "ツリー図をコピーして終了"),
+    ("その他のキー", "すべて Neovim に渡す"),
+    ("Esc", "モーダルを閉じる"),
+];
+
+pub fn render_help_modal(frame: &mut Frame, area: Rect, nvim_mode: bool, p: Palette) {
     let modal_area = centered_rect(64, 72, area);
     frame.render_widget(Clear, modal_area);
 
@@ -149,6 +170,8 @@ pub fn render_help_modal(frame: &mut Frame, area: Rect, p: Palette) {
         ),
         ("Esc", "モーダルを閉じる"),
     ];
+
+    let hints = if nvim_mode { NVIM_HINTS } else { hints };
 
     let mut lines = Vec::new();
     lines.push(Line::raw(""));

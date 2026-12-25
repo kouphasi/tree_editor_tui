@@ -3,6 +3,7 @@ pub mod cli;
 pub mod config;
 pub mod domain;
 pub mod editor;
+pub mod nvim;
 pub mod ui;
 pub mod vim;
 
@@ -21,6 +22,7 @@ use ratatui::{Terminal, backend::CrosstermBackend};
 use app::{App, run_event_loop};
 use cli::Cli;
 use config::ConfigStore;
+use nvim::NvimSession;
 
 struct TerminalCleanupGuard;
 
@@ -31,6 +33,7 @@ impl Drop for TerminalCleanupGuard {
             io::stderr(),
             DisableBracketedPaste,
             LeaveAlternateScreen,
+            cursor::SetCursorStyle::DefaultUserShape,
             cursor::Show
         );
     }
@@ -44,6 +47,7 @@ fn install_panic_hook() {
             io::stderr(),
             DisableBracketedPaste,
             LeaveAlternateScreen,
+            cursor::SetCursorStyle::DefaultUserShape,
             cursor::Show
         );
         original_hook(panic_info);
@@ -55,6 +59,10 @@ async fn main() -> Result<()> {
     let cli = Cli::parse();
     let config_store = ConfigStore::resolve(cli.vimrc.clone());
     let mut app = App::new(&cli, config_store);
+    if cli.nvim {
+        // 起動エラーを通常の画面に表示できるよう、代替画面へ切り替える前に起動する
+        app.nvim = Some(NvimSession::spawn(&[])?);
+    }
 
     install_panic_hook();
 
