@@ -394,6 +394,13 @@ impl App {
                     nvim.reply(request_id, ok);
                 }
             }
+            NvimEvent::Copy => {
+                self.sync_tree_if_needed();
+                self.copy_tree_to_clipboard();
+            }
+            NvimEvent::OpenHelp => {
+                self.modal = ActiveModal::Help;
+            }
             NvimEvent::Error(msg) => self.set_status(format!("Neovim: {msg}")),
             NvimEvent::Exited => {
                 if !nvim.ready {
@@ -999,6 +1006,73 @@ mod tests {
         assert!(!app.should_quit);
 
         type_keys(&mut app, "\n:q!\n");
+        pump_until(&mut app, &mut terminal, |app, _| app.should_quit).await;
+    }
+
+    #[test]
+    fn vim_ex_commands_c_and_h_copy_and_open_help() {
+        let mut app = App::new_for_test();
+        let mut terminal = Terminal::new(TestBackend::new(80, 16)).unwrap();
+
+        type_keys(&mut app, "isrc/\na.rs\x1b:c\n");
+        terminal.draw(|frame| render_app(frame, &mut app)).unwrap();
+        let screen = buffer_to_screen_text(terminal.backend().buffer());
+        assert!(screen.contains("✓ コピーしました（2 行）"), "{screen}");
+        assert_eq!(app.buffer.text(), "src/\n\ta.rs");
+
+        type_keys(&mut app, ":h\n");
+        assert!(matches!(app.modal, ActiveModal::Help));
+
+        app.handle_terminal_event(Event::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)));
+        assert!(matches!(app.modal, ActiveModal::None));
+    }
+
+    #[tokio::test]
+    async fn nvim_ex_commands_c_and_h_copy_and_open_help() {
+        let Some((mut app, mut terminal)) = nvim_app() else {
+            return;
+        };
+        pump_until(&mut app, &mut terminal, |app, _| {
+            app.nvim.as_ref().unwrap().ready
+        })
+        .await;
+
+        type_keys(&mut app, "isrc/\n  a.rs\x1b");
+        pump_until(&mut app, &mut terminal, |app, _| {
+            app.formatted_tree_text() == "src/\n└── a.rs"
+        })
+        .await;
+
+        // :c でコピー通知が出て、バッファや Neovim 状態は変わらない
+        type_keys(&mut app, ":c\n");
+        pump_until(&mut app, &mut terminal, |app, screen| {
+            app.copy_toast == Some(CopyToast::Copied { lines: 2 })
+                && screen.contains("✓ コピーしました（2 行）")
+        })
+        .await;
+        assert_eq!(app.buffer.text(), "src/\n  a.rs");
+
+        // :h でアプリのヘルプモーダルが開き、Esc で閉じたあとも通常通り編集できる
+        type_keys(&mut app, ":h\n");
+        pump_until(&mut app, &mut terminal, |app, screen| {
+            matches!(app.modal, ActiveModal::Help) && screen.contains("キー操作ヘルプ")
+        })
+        .await;
+
+        app.handle_terminal_event(Event::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)));
+        assert!(matches!(app.modal, ActiveModal::None));
+
+        // :c<Esc> や :h<Esc> のキャンセルでは発火しない
+        app.on_toast_timeout();
+        type_keys(&mut app, ":c\x1b:h\x1bob.rs\x1b");
+        pump_until(&mut app, &mut terminal, |app, _| {
+            app.formatted_tree_text() == "src/\n├── a.rs\n└── b.rs"
+        })
+        .await;
+        assert_eq!(app.copy_toast, None);
+        assert!(matches!(app.modal, ActiveModal::None));
+
+        type_keys(&mut app, ":q!\n");
         pump_until(&mut app, &mut terminal, |app, _| app.should_quit).await;
     }
 }

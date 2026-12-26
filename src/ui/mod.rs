@@ -134,6 +134,8 @@ fn render_toolbar(frame: &mut Frame, area: ratatui::layout::Rect, app: &App, p: 
         Span::styled(" [F3] Vim OFF ", Style::default().fg(p.ink_secondary))
     };
 
+    let has_ex_commands = app.nvim.is_some() || app.vim.enabled;
+
     let copy_badge = if matches!(app.copy_toast, Some(CopyToast::Copied { .. })) {
         Span::styled(
             " ✓ Copied! ",
@@ -144,8 +146,8 @@ fn render_toolbar(frame: &mut Frame, area: ratatui::layout::Rect, app: &App, p: 
         )
     } else {
         Span::styled(
-            if app.nvim.is_some() {
-                " [Alt+c] Copy "
+            if has_ex_commands {
+                " [:c] Copy "
             } else {
                 " [Ctrl+y] Copy "
             },
@@ -153,8 +155,14 @@ fn render_toolbar(frame: &mut Frame, area: ratatui::layout::Rect, app: &App, p: 
         )
     };
 
+    let help_label = if has_ex_commands {
+        " [:h] ヘルプ "
+    } else {
+        " [F1] ヘルプ "
+    };
+
     let actions = Line::from(vec![
-        Span::styled(" [F1] ヘルプ ", Style::default().fg(p.ink_secondary)),
+        Span::styled(help_label, Style::default().fg(p.ink_secondary)),
         vim_badge,
         Span::raw(" "),
         copy_badge,

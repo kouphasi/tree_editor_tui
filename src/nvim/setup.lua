@@ -31,6 +31,26 @@ vim.api.nvim_create_autocmd("BufWriteCmd", {
   end,
 })
 
+-- `:c` でツリー図をコピー、`:h` でアプリのヘルプを開く。
+-- 引数付きの `:h topic` などはそのまま Neovim に渡す。
+vim.api.nvim_create_autocmd("CmdlineLeave", {
+  group = group,
+  pattern = ":",
+  callback = function()
+    if vim.v.event.abort then
+      return
+    end
+    local cmd = vim.trim(vim.fn.getcmdline())
+    if cmd == "c" or cmd == "copy" then
+      vim.fn.setcmdline("")
+      vim.rpcnotify(chan, "tree_copy")
+    elseif cmd == "h" or cmd == "help" then
+      vim.fn.setcmdline("")
+      vim.rpcnotify(chan, "tree_help")
+    end
+  end,
+})
+
 -- 終了直前の変更通知がアプリ側で処理されるのを待つ。
 vim.api.nvim_create_autocmd("VimLeavePre", {
   group = group,
