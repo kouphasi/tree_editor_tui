@@ -100,7 +100,7 @@ fn centered_rect(percent_x: u16, percent_y: u16, area: Rect) -> Rect {
 
 const NVIM_HINTS: &[(&str, &str)] = &[
     (
-        ":c / Alt+c / :w",
+        ":y / Alt+c / :w",
         "生成されたツリー図をクリップボードへコピー",
     ),
     (":w path", "ツリー図をファイルへ書き出し"),
@@ -145,7 +145,7 @@ pub fn render_help_modal(frame: &mut Frame, area: Rect, nvim_mode: bool, p: Pale
             "改行して自動インデント（末尾 / なら1段深くする）",
         ),
         ("/", "行末に付けると空でもフォルダとして扱う"),
-        (":c / Ctrl+y", "生成されたツリー図をクリップボードへコピー"),
+        (":y / Ctrl+y", "生成されたツリー図をクリップボードへコピー"),
         (
             ":w [path]",
             "ツリー図をコピー（path指定時はファイルへ書き出し）",

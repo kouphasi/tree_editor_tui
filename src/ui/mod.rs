@@ -147,7 +147,7 @@ fn render_toolbar(frame: &mut Frame, area: ratatui::layout::Rect, app: &App, p: 
     } else {
         Span::styled(
             if has_ex_commands {
-                " [:c] Copy "
+                " [:y] Copy "
             } else {
                 " [Ctrl+y] Copy "
             },

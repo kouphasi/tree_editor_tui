@@ -786,7 +786,7 @@ impl VimEngine {
             "q" | "q!" | "quit" | "quit!" => VimEffect::Quit,
             "wq" | "wq!" | "x" | "xit" => VimEffect::SaveAndQuit(arg.map(str::to_string)),
             "w" | "write" => VimEffect::Write(arg.map(str::to_string)),
-            "c" | "y" | "yanktree" | "copy" | "copytree" => VimEffect::CopyTree,
+            "y" | "yanktree" | "copy" | "copytree" => VimEffect::CopyTree,
             "vim" | "vimrc" => VimEffect::OpenVimSettings,
             "h" | "help" => VimEffect::OpenHelp,
             "noh" | "nohlsearch" => {
