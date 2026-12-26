@@ -37,6 +37,8 @@ pub enum NvimEvent {
         request_id: u64,
         path: Option<String>,
     },
+    Copy,
+    OpenHelp,
     Error(String),
     Exited,
 }
@@ -240,6 +242,8 @@ impl NvimSession {
                 self.cursor_row = params.first()?.as_u64()? as usize;
                 Some(NvimEvent::CursorMoved)
             }
+            "tree_copy" => Some(NvimEvent::Copy),
+            "tree_help" => Some(NvimEvent::OpenHelp),
             "tree_ready" => {
                 self.ready = true;
                 self.attach_buffer(params.first()?.clone());
